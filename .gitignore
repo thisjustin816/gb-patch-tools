@@ -1,0 +1,8 @@
+# ROMs, saves and emulator states stay out of the repository.
+*.gb
+*.gbc
+*.sav
+*.srm
+*.ram
+*.state
+__pycache__/

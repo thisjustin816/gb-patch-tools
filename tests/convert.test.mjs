@@ -1,0 +1,78 @@
+// node --test tests/convert.test.mjs
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as path } from "node:path";
+import { test } from "node:test";
+import { applyBps, build, identify } from "../web/convert.js";
+
+const ROOT = path(import.meta.dirname, "..");
+
+function makeBps(source, target) {
+  const folder = mkdtempSync(path(tmpdir(), "bps-"));
+  try {
+    writeFileSync(path(folder, "source"), source);
+    writeFileSync(path(folder, "target"), target);
+    const code = "import sys; sys.path.insert(0, sys.argv[1]); from bps import make_bps; read = lambda name: open(f'{sys.argv[2]}/{name}', 'rb').read(); "
+      + "open(f'{sys.argv[2]}/patch', 'wb').write(make_bps(read('source'), read('target')))";
+    execFileSync("python3", ["-c", code, ROOT, folder]);
+    return new Uint8Array(readFileSync(path(folder, "patch")));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+}
+
+const noise = (size, seed) => Uint8Array.from({ length: size }, () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) >> 16);
+const source = noise(5000, 1);
+const target = Uint8Array.from([...source.subarray(0, 900), ...noise(40, 2), ...source.subarray(3000, 4500), ...source.subarray(100, 300), ...new Uint8Array(700).fill(255), ...noise(40, 2), ...source.subarray(2380, 2500)]);
+
+test("a patch rebuilds its target", () => {
+  const patch = makeBps(source, target);
+  assert.ok(patch.length < 200, `the patch has ${patch.length} bytes, so it copies too little`);
+  assert.deepEqual(applyBps(patch, source), target);
+});
+
+test("a changed patch or source is refused", () => {
+  const patch = makeBps(source, target);
+  for (const at of [0, 10, patch.length - 1]) {
+    const changed = patch.slice();
+    changed[at] ^= 1;
+    assert.throws(() => applyBps(changed, source), /download/);
+  }
+  const other = source.slice();
+  other[4999] ^= 1;
+  assert.throws(() => applyBps(patch, other), /not the ones/);
+});
+
+const rom = (title, fill) => {
+  const bytes = new Uint8Array(0x8000).fill(fill);
+  bytes.fill(0, 0x134, 0x144);
+  bytes.set(new TextEncoder().encode(title), 0x134);
+  return bytes;
+};
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const roms = { second: rom("SECOND", 2), first: rom("FIRST", 1) };
+const COLLECTION = {
+  name: "Both Games", title: "BOTHGAMES",
+  games: [
+    { id: "first", name: "First Game", title: "FIRST", sha256: sha256(roms.first) },
+    { id: "second", name: "Second Game", title: "SECOND", sha256: sha256(roms.second) },
+  ],
+};
+
+test("a file is named for what it is", async () => {
+  assert.equal((await identify(roms.second, COLLECTION)).game.id, "second");
+  const problem = async (bytes) => (await identify(bytes, COLLECTION)).problem;
+  assert.match(await problem(rom("SECOND", 3)), /version of Second Game/);
+  assert.match(await problem(rom("BOTHGAMES", 3)), /already Both Games/);
+  assert.match(await problem(rom("OTHER", 3)), /not one of/);
+  assert.match(await problem(new TextEncoder().encode("PK\x03\x04")), /ZIP/);
+});
+
+test("the ROMs are joined in the collection's order", () => {
+  const wanted = Uint8Array.from([...roms.second, ...roms.first]);
+  const patch = makeBps(Uint8Array.from([...roms.first, ...roms.second]), wanted);
+  assert.deepEqual(build(patch, COLLECTION, roms), wanted);
+});
