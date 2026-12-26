@@ -74,10 +74,13 @@ export function applyBps(patch, source) {
 
 // Which of the collection's games a file is, as { game }, or what is wrong with it, as { problem }
 export async function identify(bytes, { name, title, games }) {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  // the checksum of a NES ROM leaves out its header, which differs between copies of the same game
+  const nes = String.fromCharCode(...bytes.subarray(0, 4)) === "NES\x1a";
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", nes ? bytes.subarray(16) : bytes));
   const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
   const game = games.find((one) => one.sha256 === sha256);
   if (game) return { game };
+  if (nes) return { problem: "is a NES ROM, but not one that this converter knows. It may be patched, or be another version." };
   const found = String.fromCharCode(...bytes.subarray(0x134, 0x143)).split("\0")[0].trim();
   const close = games.find((one) => one.title === found);
   if (close) return { problem: `is a version of ${close.name} that does not match the original. It may already be patched, or be from another region.` };
@@ -86,7 +89,9 @@ export async function identify(bytes, { name, title, games }) {
   return { problem: "is not one of the games." };
 }
 
-// The collection's ROM. roms: each game's bytes by its id
-export function build(patch, collection, roms) {
-  return applyBps(patch, join(collection.games.map((game) => roms[game.id])));
+// The collection's ROM. roms: each game's bytes by its id. The patch reads the Game Boy games, then what collection.prepare makes of the others.
+export async function build(patch, collection, roms) {
+  const parts = collection.games.filter((game) => game.system !== "NES").map((game) => roms[game.id]);
+  if (collection.prepare) parts.push(await (await import(collection.prepare)).prepare(roms));
+  return applyBps(patch, join(parts));
 }

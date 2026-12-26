@@ -2,7 +2,7 @@
 import { build, identify } from "./convert.js";
 import { COLLECTION } from "./collection.js";
 
-const LARGEST = 0x800000; // the largest Game Boy ROM
+const LARGEST = 0x800000; // the largest Game Boy ROM, which is larger than any NES game here
 const element = (id) => document.getElementById(id);
 const roms = {};
 let link;
@@ -26,7 +26,7 @@ async function add(files) {
   element("problems").replaceChildren();
   for (const file of files) {
     if (file.size > LARGEST) {
-      problem(`${file.name} is too large to be a Game Boy ROM.`);
+      problem(`${file.name} is too large to be one of the ROMs.`);
       continue;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -48,7 +48,7 @@ async function make() {
   try {
     const reply = await fetch(COLLECTION.patch);
     if (!reply.ok) throw new Error("The patch did not download. Reload the page and try again.");
-    const rom = build(new Uint8Array(await reply.arrayBuffer()), COLLECTION, roms);
+    const rom = await build(new Uint8Array(await reply.arrayBuffer()), COLLECTION, roms);
     link = URL.createObjectURL(new Blob([rom], { type: "application/octet-stream" }));
     Object.assign(element("save"), { href: link, download: COLLECTION.output, textContent: `Save ${COLLECTION.output}`, hidden: false });
     element("status").textContent = "The ROM is ready.";

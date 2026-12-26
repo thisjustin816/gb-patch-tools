@@ -56,7 +56,7 @@ The repository supplies three files of its own in `docs`:
 
 - `index.html`, with elements that have the IDs `files`, `drop`, `games`, `problems`, `status` and `save`
 - `collection.js`, which describes the collection
-- the BPS patch, whose source is the original ROMs joined in the order of `games`
+- the BPS patch, whose source is the original Game Boy ROMs joined in the order of `games`, then what `prepare` returns
 
 ```js
 export const COLLECTION = {
@@ -65,12 +65,16 @@ export const COLLECTION = {
   output: "Example Collection.gbc",
   patch: "example.bps",
   menu: ["second", "first"],        // optional: the order on the page
+  prepare: "./third.js",            // optional: a module that exports prepare(roms), for NES ROMs
   games: [
     { id: "first", name: "First Game", release: "Game Boy, USA", title: "FIRSTGAME", sha256: "..." },
     { id: "second", name: "Second Game", release: "Game Boy, USA", title: "SECONDGAME", sha256: "..." },
+    { id: "third", name: "Third Game", release: "NES, USA", system: "NES", sha256: "..." },
   ],
 };
 ```
+
+The `sha256` of a NES ROM leaves out its 16-byte header, because copies of the same game differ there. NES ROMs are not part of the patch's source. `prepare` gets every ROM by its `id` and returns the bytes that the patch needs from them.
 
 ## Tests
 
