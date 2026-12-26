@@ -52,6 +52,12 @@ const rom = (title, fill) => {
   bytes.set(new TextEncoder().encode(title), 0x134);
   return bytes;
 };
+const nes = (fill, header = 0) => {
+  const bytes = new Uint8Array(16 + 0x6000).fill(fill);
+  bytes.fill(header, 0, 16);
+  bytes.set(new TextEncoder().encode("NES\x1a"));
+  return bytes;
+};
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const roms = { second: rom("SECOND", 2), first: rom("FIRST", 1) };
 const COLLECTION = {
@@ -68,11 +74,26 @@ test("a file is named for what it is", async () => {
   assert.match(await problem(rom("SECOND", 3)), /version of Second Game/);
   assert.match(await problem(rom("BOTHGAMES", 3)), /already Both Games/);
   assert.match(await problem(rom("OTHER", 3)), /not one of/);
+  assert.match(await problem(nes(3)), /is a NES ROM, but not one/);
   assert.match(await problem(new TextEncoder().encode("PK\x03\x04")), /ZIP/);
 });
 
-test("the ROMs are joined in the collection's order", () => {
+test("the ROMs are joined in the collection's order", async () => {
   const wanted = Uint8Array.from([...roms.second, ...roms.first]);
   const patch = makeBps(Uint8Array.from([...roms.first, ...roms.second]), wanted);
-  assert.deepEqual(build(patch, COLLECTION, roms), wanted);
+  assert.deepEqual(await build(patch, COLLECTION, roms), wanted);
+});
+
+test("a NES ROM is known whatever its header says", async () => {
+  const collection = { ...COLLECTION, games: [{ id: "third", name: "Third Game", system: "NES", sha256: sha256(nes(4).subarray(16)) }] };
+  for (const header of [0, 1]) assert.equal((await identify(nes(4, header), collection)).game.id, "third");
+});
+
+test("the patch reads what prepare makes of the NES ROMs after the Game Boy ROMs", async () => {
+  const module = "export const prepare = async (roms) => roms.third.subarray(16).map((value) => value ^ 255);";
+  const collection = { prepare: `data:text/javascript,${encodeURIComponent(module)}`, games: [{ id: "third", system: "NES" }, ...COLLECTION.games] };
+  const all = { ...roms, third: Uint8Array.from([...new Uint8Array(16), ...noise(3000, 5)]) };
+  const made = all.third.subarray(16).map((value) => value ^ 255);
+  const wanted = Uint8Array.from([...made, ...roms.first]);
+  assert.deepEqual(await build(makeBps(Uint8Array.from([...roms.first, ...roms.second, ...made]), wanted), collection, all), wanted);
 });
