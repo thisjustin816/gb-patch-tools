@@ -97,3 +97,18 @@ test("the patch reads what prepare makes of the NES ROMs after the Game Boy ROMs
   const wanted = Uint8Array.from([...made, ...roms.first]);
   assert.deepEqual(await build(makeBps(Uint8Array.from([...roms.first, ...roms.second, ...made]), wanted), collection, all), wanted);
 });
+
+test("a SHA-1 is enough to know a game", async () => {
+  const sha1 = createHash("sha1").update(roms.first).digest("hex");
+  const collection = { ...COLLECTION, games: [{ ...COLLECTION.games[0], sha256: undefined, sha1 }, COLLECTION.games[1]] };
+  assert.equal((await identify(roms.first, collection)).game.id, "first");
+  assert.equal((await identify(roms.second, collection)).game.id, "second");
+  assert.match((await identify(rom("FIRST", 3), collection)).problem, /version of First Game/);
+});
+
+test("a make module makes the ROM from the patch file and the ROMs", async () => {
+  const module = "export const make = async (patch, roms) => Uint8Array.from([...patch, ...roms.second.subarray(0, 9), ...roms.first.subarray(0, 5)]);";
+  const collection = { ...COLLECTION, make: `data:text/javascript,${encodeURIComponent(module)}` };
+  const patch = noise(20, 6);
+  assert.deepEqual(await build(patch, collection, roms), Uint8Array.from([...patch, ...roms.second.subarray(0, 9), ...roms.first.subarray(0, 5)]));
+});

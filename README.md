@@ -66,6 +66,7 @@ export const COLLECTION = {
   patch: "example.bps",
   menu: ["second", "first"],        // optional: the order on the page
   prepare: "./third.js",            // optional: a module that exports prepare(roms), for NES ROMs
+  make: "./own.js",                 // optional: a module that makes the ROM itself, instead of a BPS patch
   games: [
     { id: "first", name: "First Game", release: "Game Boy, USA", title: "FIRSTGAME", sha256: "..." },
     { id: "second", name: "Second Game", release: "Game Boy, USA", title: "SECONDGAME", sha256: "..." },
@@ -75,6 +76,8 @@ export const COLLECTION = {
 ```
 
 The `sha256` of a NES ROM leaves out its 16-byte header, because copies of the same game differ there. NES ROMs are not part of the patch's source. `prepare` gets every ROM by its `id` and returns the bytes that the patch needs from them.
+
+A game can have a `sha1` instead of a `sha256`. A `make` module exports `make(patch, roms)`: it gets the file named in `patch`, which can be in any format, and every ROM by its `id`, and returns the finished ROM. It checks the result itself.
 
 ## Tests
 

@@ -76,9 +76,12 @@ export function applyBps(patch, source) {
 export async function identify(bytes, { name, title, games }) {
   // the checksum of a NES ROM leaves out its header, which differs between copies of the same game
   const nes = String.fromCharCode(...bytes.subarray(0, 4)) === "NES\x1a";
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", nes ? bytes.subarray(16) : bytes));
-  const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  const game = games.find((one) => one.sha256 === sha256);
+  const sum = async (kind) => {
+    const digest = new Uint8Array(await crypto.subtle.digest(kind, nes ? bytes.subarray(16) : bytes));
+    return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  };
+  const [sha256, sha1] = [await sum("SHA-256"), await sum("SHA-1")]; // a game gives one of the two
+  const game = games.find((one) => one.sha256 ? one.sha256 === sha256 : one.sha1 === sha1);
   if (game) return { game };
   if (nes) return { problem: "is a NES ROM, but not one that this converter knows. It may be patched, or be another version." };
   const found = String.fromCharCode(...bytes.subarray(0x134, 0x143)).split("\0")[0].trim();
@@ -90,7 +93,9 @@ export async function identify(bytes, { name, title, games }) {
 }
 
 // The collection's ROM. roms: each game's bytes by its id. The patch reads the Game Boy games, then what collection.prepare makes of the others.
+// A collection that needs more than a BPS patch names a module in collection.make, whose make(patch, roms) returns the ROM.
 export async function build(patch, collection, roms) {
+  if (collection.make) return (await import(collection.make)).make(patch, roms);
   const parts = collection.games.filter((game) => game.system !== "NES").map((game) => roms[game.id]);
   if (collection.prepare) parts.push(await (await import(collection.prepare)).prepare(roms));
   return applyBps(patch, join(parts));
